@@ -1,0 +1,283 @@
+{% extends "layout.html" %}
+{% set title = "Dashboard de Créditos" %}
+
+{% macro filtros_ocultos() -%}
+  <input type="hidden" name="busca" value="{{ busca }}">
+  <input type="hidden" name="mes" value="{{ mes_nome }}">
+  <input type="hidden" name="empresa" value="{{ empresa_filtro }}">
+  <input type="hidden" name="status" value="{{ status_filtro }}">
+  <input type="hidden" name="saldo" value="{{ saldo_filtro }}">
+{%- endmacro %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero-top">
+    <div>
+      <h1>Dashboard de Créditos</h1>
+      <p>Importação por mês, saldo disponível, uso por ASO, ajustes e comprovantes.</p>
+    </div>
+    {% if meta %}<span class="badge-soft">{{ meta.original_filename }}</span>{% endif %}
+  </div>
+</section>
+
+<section class="stats stats-five">
+  <div class="stat-card stat-upload">
+    <div class="panel-head-light"><h2>Atualizar base</h2></div>
+    <form class="upload-form" action="{{ url_for('upload_base') }}" method="post" enctype="multipart/form-data">
+      <input type="file" name="base_file" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+      <button type="submit">Enviar planilha</button>
+    </form>
+  </div>
+  <div class="stat-card"><span>Créditos da planilha</span><strong>{{ total_base if meta else 0 }}</strong><small>Base importada</small></div>
+  <div class="stat-card highlight"><span>Saldo disponível</span><strong>{{ total_saldo if meta else 0 }}</strong><small>Após usos e ajustes</small></div>
+  <div class="stat-card"><span>Créditos utilizados</span><strong>{{ total_usados if meta else 0 }}</strong><small>ASOs registrados</small></div>
+  <div class="stat-card"><span>Empresas</span><strong>{{ total_empresas if meta else 0 }}</strong><small>{{ meta.months_count if meta else 0 }} mês(es) lidos</small></div>
+</section>
+
+{% if meta %}
+<section class="panel filter-panel">
+  <div class="panel-head">
+    <div><h2>Filtros</h2><p>Procure por empresa, recibo, PIX, ASO, funcionário ou mês.</p></div>
+    <a class="btn-link btn-muted" href="{{ url_for('exportar_excel', busca=busca, mes=mes_nome, empresa=empresa_filtro, status=status_filtro, saldo=saldo_filtro) }}">Exportar Excel</a>
+  </div>
+  <form class="filters-form" action="{{ url_for('index') }}" method="get">
+    <div class="filters-grid">
+      <label>
+        <span>Mês</span>
+        <select name="mes">
+          <option value="">Todos os meses</option>
+          {% for m in months_summary %}
+            <option value="{{ m.mes_nome }}" {% if mes_nome == m.mes_nome %}selected{% endif %}>{{ m.mes_nome }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>
+        <span>Comprovante</span>
+        <select name="status">
+          <option value="todos" {% if status_filtro == "todos" %}selected{% endif %}>Todos</option>
+          <option value="sem" {% if status_filtro == "sem" %}selected{% endif %}>Sem comprovante</option>
+          <option value="completo" {% if status_filtro == "completo" %}selected{% endif %}>Com comprovante</option>
+        </select>
+      </label>
+      <label>
+        <span>Saldo</span>
+        <select name="saldo">
+          <option value="todos" {% if saldo_filtro == "todos" %}selected{% endif %}>Todos</option>
+          <option value="disponivel" {% if saldo_filtro == "disponivel" %}selected{% endif %}>Com saldo</option>
+          <option value="esgotado" {% if saldo_filtro == "esgotado" %}selected{% endif %}>Esgotados</option>
+        </select>
+      </label>
+      <label>
+        <span>Empresa</span>
+        <input type="text" name="empresa" value="{{ empresa_filtro }}" list="empresas-lista" placeholder="Digite parte do nome">
+        <datalist id="empresas-lista">{% for e in empresas %}<option value="{{ e }}">{% endfor %}</datalist>
+      </label>
+      <label class="filter-search">
+        <span>Busca geral</span>
+        <input type="text" name="busca" value="{{ busca }}" placeholder="Recibo, CNPJ, PIX, funcionário, ASO...">
+      </label>
+    </div>
+    <div class="filter-actions">
+      <button type="submit">Aplicar filtros</button>
+      <a class="btn-link btn-muted" href="{{ url_for('index') }}">Limpar</a>
+    </div>
+  </form>
+</section>
+
+<section class="stats stats-four compact-stats">
+  <div class="stat-card"><span>Registros filtrados</span><strong>{{ resumo_recibos }}</strong></div>
+  <div class="stat-card"><span>Base filtrada</span><strong>{{ resumo_base }}</strong></div>
+  <div class="stat-card highlight"><span>Saldo filtrado</span><strong>{{ resumo_saldo }}</strong></div>
+  <div class="stat-card"><span>Sem / com comprovante</span><strong>{{ total_sem_comprovante }} / {{ total_com_comprovante }}</strong></div>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Resumo da última importação</h2><p>A planilha é lida por cabeçalhos e somente abas com nome de mês/ano entram na base.</p></div></div>
+  <div class="import-summary">
+    <div><strong>{{ import_report.get('accepted_sheets', [])|length }}</strong><span>abas mensais aceitas</span></div>
+    <div><strong>{{ import_report.get('credit_rows', 0) }}</strong><span>linhas de crédito encontradas</span></div>
+    <div><strong>{{ import_report.get('grouped_records', 0) }}</strong><span>registros consolidados</span></div>
+    <div><strong>{{ import_report.get('ignored_sheets', [])|length }}</strong><span>abas ignoradas</span></div>
+  </div>
+  {% if import_report.get('ignored_sheets') %}
+    <div class="ignored-row"><span class="small">Ignoradas:</span>{% for sheet in import_report.get('ignored_sheets', []) %}<span class="sheet-chip">{{ sheet }}</span>{% endfor %}</div>
+  {% endif %}
+  {% if import_report.get('warnings') %}
+  <details class="report-details">
+    <summary>Ver avisos da importação ({{ import_report.get('warnings')|length }})</summary>
+    <div class="warning-list">{% for warning in import_report.get('warnings', []) %}<div>{{ warning }}</div>{% endfor %}</div>
+  </details>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><div><h2>Resumo dos meses</h2><p>Base importada, créditos já utilizados e saldo atual.</p></div></div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Mês</th><th>Registros</th><th>Base</th><th>Usados</th><th>Saldo</th></tr></thead>
+      <tbody>
+        {% for m in months_summary %}
+        <tr>
+          <td>{{ m.mes_index }}</td><td><strong>{{ m.mes_nome }}</strong></td><td>{{ m.credito_receipts_count }}</td>
+          <td>{{ m.credito_total_count }}</td><td>{{ m.usados_total }}</td><td><strong>{{ m.saldo_total }}</strong></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if recent_movements %}
+<section class="panel">
+  <div class="panel-head"><div><h2>Movimentações recentes</h2><p>Últimos usos e ajustes feitos manualmente.</p></div></div>
+  <div class="recent-grid">
+    {% for mov in recent_movements %}
+      <div class="recent-item">
+        <div>
+          <span class="movement-type type-{{ mov.tipo }}">{% if mov.tipo == 'uso' %}Uso{% elif mov.tipo == 'adicao' %}Adição{% else %}Retirada{% endif %}</span>
+          <strong>{{ mov.credito.empresa }}</strong>
+          <span>Recibo {{ mov.credito.recibo }} • {{ mov.quantidade }} crédito(s)</span>
+          {% if mov.pessoa %}<span>{{ mov.pessoa }}{% if mov.aso %} • ASO {{ mov.aso }}{% endif %}</span>{% endif %}
+        </div>
+        <small>{{ mov.created_at }}</small>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% for month in months_filtered %}
+<section class="panel month-panel">
+  <div class="panel-head month-head">
+    <div><h2>{{ month.mes_nome }}</h2><p>{{ month.creditos|length }} registro(s) exibido(s) neste filtro.</p></div>
+    <div class="month-badges">
+      <span class="badge-soft">Base: {{ month.credito_total_count }}</span>
+      <span class="badge-soft badge-dark">Saldo do mês: {{ month.saldo_total }}</span>
+    </div>
+  </div>
+  <div class="table-wrap credit-table-wrap">
+    <table class="credit-table">
+      <thead>
+        <tr>
+          <th>Comprovante</th><th>Crédito</th><th>Empresa</th><th>ID PIX</th><th>Pagamento</th>
+          <th>Base</th><th>Saldo</th><th>Usar / ajustar</th><th>Comp. 1</th><th>Comp. 2</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in month.creditos %}
+        <tr class="{% if item.saldo <= 0 %}row-esgotado{% endif %}">
+          <td><span class="badge-status status-{{ item.status_comprovante }}">{% if item.status_comprovante == "completo" %}● Com comprovante{% else %}● Sem{% endif %}</span></td>
+          <td>
+            <div class="credit-title">Recibo {{ item.recibo or '-' }}</div>
+            <div class="credit-sub">{{ item.documento or 'Sem CPF/CNPJ identificado' }}</div>
+            {% if item.usados %}<div class="credit-sub">{{ item.usados }} crédito(s) usado(s)</div>{% endif %}
+          </td>
+          <td class="wrap-cell">{{ item.empresa }}</td>
+          <td class="wrap-cell">{{ item.pix_id or '-' }}</td>
+          <td class="wrap-cell">{{ item.pagamento_info or '-' }}</td>
+          <td><strong>{{ item.credito_count }}</strong></td>
+          <td>
+            <div class="saldo-box saldo-{{ item.status_saldo }}"><strong>{{ item.saldo }}</strong><span>disponível(is)</span></div>
+          </td>
+          <td class="movement-cell">
+            <details class="credit-controls" {% if item.saldo > 0 %}{% endif %}>
+              <summary>Registrar uso / ajuste</summary>
+              <div class="movement-forms">
+                <form class="movement-form use-form" action="{{ url_for('movimentar_credito', credito_id=item.id) }}" method="post">
+                  {{ filtros_ocultos() }}
+                  <input type="hidden" name="tipo" value="uso">
+                  <strong>Usar crédito em ASO</strong>
+                  <input type="text" name="pessoa" placeholder="Funcionário / pessoa" required>
+                  <input type="text" name="aso" placeholder="Nº ou identificação do ASO">
+                  <input type="text" name="observacao" placeholder="Observação (opcional)">
+                  <div class="qty-action"><input type="number" name="quantidade" min="1" max="{{ item.saldo if item.saldo > 0 else 1 }}" value="1"><button type="submit" {% if item.saldo <= 0 %}disabled{% endif %}>Registrar uso</button></div>
+                </form>
+
+                <form class="movement-form adjustment-form" action="{{ url_for('movimentar_credito', credito_id=item.id) }}" method="post">
+                  {{ filtros_ocultos() }}
+                  <strong>Ajustar saldo manualmente</strong>
+                  <input type="number" name="quantidade" min="1" max="1000" value="1" required>
+                  <input type="text" name="observacao" placeholder="Motivo do ajuste (opcional)">
+                  <div class="adjust-buttons">
+                    <button type="submit" name="tipo" value="adicao" class="btn-success">+ Adicionar</button>
+                    <button type="submit" name="tipo" value="retirada" class="btn-warning" {% if item.saldo <= 0 %}disabled{% endif %}>− Retirar</button>
+                  </div>
+                </form>
+              </div>
+            </details>
+
+            {% if item.movimentacoes %}
+            <details class="history-details">
+              <summary>Histórico ({{ item.movimentacoes|length }})</summary>
+              <div class="history-list">
+                {% for mov in item.movimentacoes %}
+                <div class="history-item">
+                  <div>
+                    <span class="movement-type type-{{ mov.tipo }}">{% if mov.tipo == 'uso' %}Uso -{{ mov.quantidade }}{% elif mov.tipo == 'adicao' %}+{{ mov.quantidade }}{% else %}-{{ mov.quantidade }}{% endif %}</span>
+                    {% if mov.pessoa %}<strong>{{ mov.pessoa }}</strong>{% endif %}
+                    {% if mov.aso %}<span>ASO: {{ mov.aso }}</span>{% endif %}
+                    {% if mov.observacao %}<span>{{ mov.observacao }}</span>{% endif %}
+                    <small>{{ mov.created_at }}</small>
+                  </div>
+                  <form action="{{ url_for('apagar_movimentacao', mov_id=mov.id) }}" method="post" onsubmit="return confirm('Desfazer esta movimentação? O saldo será recalculado.');">
+                    {{ filtros_ocultos() }}
+                    <button type="submit" class="btn-danger btn-small">Desfazer</button>
+                  </form>
+                </div>
+                {% endfor %}
+              </div>
+            </details>
+            {% endif %}
+          </td>
+
+          {% for slot in [1,2] %}
+          {% set comp = item.comprovantes.get(slot) %}
+          <td>
+            <div class="attach-box">
+              {% if comp %}
+                <div class="small">{{ comp.original_filename }}</div>
+                {% if comp.created_at %}<div class="tiny">{{ comp.created_at }}</div>{% endif %}
+                <div class="attach-actions">
+                  <a class="btn-link btn-muted" href="{{ url_for('abrir_comprovante', comp_id=comp.id) }}" target="_blank">Ver</a>
+                  <a class="btn-link" href="{{ url_for('download_comprovante', comp_id=comp.id) }}">Baixar</a>
+                  <form action="{{ url_for('delete_comprovante', credito_id=item.id, slot=slot) }}" method="post">
+                    {{ filtros_ocultos() }}
+                    <button type="submit" class="btn-danger">Apagar</button>
+                  </form>
+                </div>
+              {% else %}<div class="small">Sem arquivo</div>{% endif %}
+              <form class="mini-upload" action="{{ url_for('upload_comprovante', credito_id=item.id, slot=slot) }}" method="post" enctype="multipart/form-data">
+                {{ filtros_ocultos() }}
+                <input class="file-input" type="file" name="arquivo" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/png,image/jpeg" required>
+                <div class="selected-file">Nenhum arquivo selecionado</div>
+                <button type="submit">{% if comp %}Substituir{% else %}Anexar{% endif %}</button>
+              </form>
+            </div>
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="panel empty-state"><h2>Nenhum crédito encontrado com esses filtros</h2><p class="muted">Tente limpar os filtros ou escolher outro mês.</p></section>
+{% endfor %}
+
+{% else %}
+<section class="panel empty-state"><h2>Nenhuma base ativa ainda</h2><p class="muted">Envie uma planilha para começar.</p></section>
+{% endif %}
+
+<script>
+document.addEventListener("change", function(e){
+  if(e.target.classList.contains("file-input")){
+    const box = e.target.closest(".mini-upload");
+    const label = box ? box.querySelector(".selected-file") : null;
+    if(label){
+      label.textContent = e.target.files && e.target.files.length ? e.target.files[0].name : "Nenhum arquivo selecionado";
+    }
+  }
+});
+</script>
+{% endblock %}

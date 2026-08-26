@@ -1,34 +1,45 @@
-# Dashboard de Créditos com Cloudinary - Otimizado
+# Dashboard de Créditos
 
-Melhorias desta versão:
-- leitura de planilha com read_only=True
-- keep_links=False
-- timeout do gunicorn aumentado para 120s
-- limite de 10MB para planilhas muito pesadas
-- comprovantes mantidos por recibo + pix_id
-- até 2 comprovantes por crédito
+Aplicação Flask para importar a planilha de ASOs/créditos, acompanhar saldo por recibo/empresa, registrar utilização de créditos e anexar comprovantes.
 
+## O que esta versão faz
 
-## Versão com download direto
-- Os dados da planilha ficam no PostgreSQL, então ninguém precisa reenviar planilha ao abrir o site.
-- Os comprovantes ficam no Cloudinary, então PDFs e imagens continuam salvos após deploy/restart.
-- O botão "Baixar" faz o download pelo próprio site.
-- PDFs são enviados para o Cloudinary como `raw`, evitando erro de abrir PDF como imagem.
-- Para PDFs antigos enviados antes desta correção, apague e envie novamente.
+- Lê somente abas mensais (`JANEIRO.2026`, `JUNHO 2023`, etc.) e ignora automaticamente abas como `RASCUNHO` e `CRÉDITOS`.
+- Localiza `RECIBO`, `SETOR/EMPRESA`, `ID TRANSAÇÃO/PIX` e `DEPOSITANTE/PAGAMENTO` pelos nomes dos cabeçalhos, sem depender de letras fixas de colunas.
+- Identifica o marcador `NÃO REALIZADO` independentemente da coluna em que ele esteja.
+- Reimporta a planilha sem duplicar os mesmos créditos e preserva movimentações e comprovantes já vinculados.
+- Mostra base importada, créditos utilizados e saldo disponível.
+- Permite registrar uso de crédito com funcionário/pessoa, identificação do ASO e observação. Cada uso reduz automaticamente o saldo.
+- Permite adicionar ou retirar créditos manualmente.
+- Mantém histórico de movimentações e permite desfazer um lançamento, recalculando o saldo.
+- Filtros por mês, empresa, comprovante, saldo e busca geral (inclui pessoa/ASO).
+- Exporta o resultado filtrado para Excel.
+- Mantém até 2 comprovantes por crédito no Cloudinary.
 
+## Regra de saldo
 
-## Versão profissional
-- visual mais profissional
-- filtros por nome do mês, status, empresa e busca geral
-- status visual dos comprovantes: Sem / Parcial / Completo
-- log de atualização
-- mantém dados no PostgreSQL e comprovantes no Cloudinary
+`saldo = créditos encontrados na planilha + adições manuais - retiradas manuais - usos registrados`
 
-## Ajuste de usabilidade
-- filtro por intervalo removido da tela
-- status simplificado: Sem comprovante / Com comprovante
-- qualquer comprovante anexado já deixa o crédito verde
-- mostra o nome do arquivo selecionado antes de anexar
+Exemplo: um recibo possui 4 créditos. Ao registrar 1 ASO utilizado, o saldo passa para 3. Ao desfazer essa movimentação, volta para 4.
 
-## Correção
-- Removido definitivamente o filtro por intervalo inicial/final da tela.
+## Deploy no Render
+
+O projeto inclui `render.yaml`. Crie um Blueprint apontando para este repositório e informe:
+
+- `CLOUDINARY_CLOUD_NAME`
+- `CLOUDINARY_API_KEY`
+- `CLOUDINARY_API_SECRET`
+
+O PostgreSQL, `DATABASE_URL` e `SECRET_KEY` são definidos pelo Blueprint.
+
+O serviço inicia com:
+
+```bash
+gunicorn app:app --timeout 120
+```
+
+Teste de saúde:
+
+```text
+/healthz
+```
